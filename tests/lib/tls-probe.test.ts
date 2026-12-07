@@ -55,8 +55,11 @@ describe.skipIf(!dir)("TLS probe against local servers", () => {
 
   it.skipIf(!hybrid)("distinguishes hybrid-preferring, classical-only and classical-preferring servers", async () => {
     const preferring = await probeTls(await serve({ ecdhCurve: "X25519MLKEM768:X25519" }), deadline());
-    expect(preferring.hybrid_only).toMatchObject({ ok: true, group: "X25519MLKEM768" });
-    expect(preferring.mixed).toMatchObject({ ok: true, group: "X25519MLKEM768" });
+    // Node 22 completes ML-KEM handshakes but does not name the group; later releases do.
+    expect(preferring.hybrid_only.ok).toBe(true);
+    expect(preferring.mixed.ok).toBe(true);
+    expect([undefined, "X25519MLKEM768"]).toContain(preferring.hybrid_only.group);
+    expect([undefined, "X25519MLKEM768"]).toContain(preferring.mixed.group);
     const classical = await probeTls(await serve({ ecdhCurve: "X25519:P-256" }), deadline());
     expect(classical.hybrid_only).toMatchObject({ ok: false, failure_kind: "tls" });
     // OpenSSL group tuples make the server choose X25519 even when the client offers a hybrid share.

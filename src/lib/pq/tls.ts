@@ -30,7 +30,8 @@ export function evaluateTls(result: TlsProbeResult, location: string): Evaluatio
     } else {
       push(out, makeFinding("SEN-PQ-ERR", `Hybrid key-exchange probe of ${location} could not complete: ${cleanName(hybrid.error ?? hybrid.failure_kind ?? "unknown error")}`, location));
     }
-  } else if (result.mixed.ok) {
+  } else if (result.mixed.ok && result.mixed.group) {
+    // Without a group name (Node 22 does not name ML-KEM groups) the preference is unknown: no finding.
     const group = classifyTlsGroup(result.mixed.group ?? "");
     if (group.alg_class !== "hybrid") {
       push(out, makeFinding("SEN-PQ-003",

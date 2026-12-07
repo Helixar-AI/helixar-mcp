@@ -109,7 +109,8 @@ export async function scanEndpoint(target: string, backend: TlsBackend): Promise
     out.evaluated.add("SEN-PQ-001");
     if (result.hybrid_only.failure_kind === "unsupported") hybridUnsupported = result.hybrid_only.error;
     else if (result.hybrid_only.ok || result.hybrid_only.failure_kind === "tls") out.evaluated.add("SEN-PQ-002");
-    if (result.hybrid_only.ok && result.mixed.ok) out.evaluated.add("SEN-PQ-003");
+    if (result.hybrid_only.ok && result.mixed.ok && result.mixed.group) out.evaluated.add("SEN-PQ-003");
+    else if (result.hybrid_only.ok && result.mixed.ok) out.not_checked.set("SEN-PQ-003", "this runtime's TLS library does not report the negotiated key-exchange group");
     else if (result.hybrid_only.failure_kind === "tls") out.not_checked.set("SEN-PQ-003", "hybrid key exchange is not supported, so there is no group preference to check");
     if (result.chain.length) {
       merge(await evaluateChain(result.chain, name, result.chain_verified, result.verify_error));

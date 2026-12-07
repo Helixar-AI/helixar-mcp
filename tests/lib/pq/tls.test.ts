@@ -20,6 +20,10 @@ describe("TLS evaluation (SEN-PQ-001 to 003)", () => {
   it("reports a classical group chosen when both are offered", () => {
     expect(ids({ ...base, mixed: { ok: true, group: "X25519" } })).toEqual([["SEN-PQ-003", "low"]]);
   });
+  it("does not report a classical group when the runtime cannot name the negotiated group", () => {
+    // Node 22 completes ML-KEM handshakes but getEphemeralKeyInfo() returns no name for them.
+    expect(ids({ ...base, hybrid_only: { ok: true }, mixed: { ok: true } })).toEqual([]);
+  });
   it("reports a runtime without ML-KEM as a check that could not run, not as missing hybrid support", () => {
     const unsupported = { ok: false, failure_kind: "unsupported" as const, error: "TLS library 3.0.15 cannot offer ML-KEM groups" };
     expect(ids({ ...base, hybrid_only: unsupported, mixed: unsupported })).toEqual([["SEN-PQ-ERR", "info"]]);
