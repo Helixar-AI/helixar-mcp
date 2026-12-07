@@ -12,8 +12,8 @@ describe("checkAuth", () => {
   it("returns checks with references and a complete summary", async () => {
     const out = await checkAuth({ url: "https://example.com/mcp" });
     if (!("checks" in out)) throw new Error("expected result");
-    expect(out.checks).toHaveLength(8);
-    expect(Object.values(out.summary).reduce((a, b) => a + b, 0)).toBe(8);
+    expect(out.checks).toHaveLength(11);
+    expect(Object.values(out.summary).reduce((a, b) => a + b, 0)).toBe(11);
     expect(out.checks[0]?.refs.owasp_agentic).toContain("ASI03");
     expect(out.checks[7]?.refs.owasp_llm).toContain("LLM02:2025");
     expect(JSON.stringify(out)).not.toContain("secret");

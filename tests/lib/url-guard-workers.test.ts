@@ -255,3 +255,11 @@ describe("guardedFetch auth probe options (Workers)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("Workers TLS probe", () => {
+  it("reports that TLS checks cannot run on Workers", async () => {
+    const { tlsBackend } = await import("../../src/lib/tls-probe.workers.js");
+    expect(tlsBackend).toMatchObject({ available: false, name: "workers", reason: expect.stringContaining("stdio") });
+    expect(tlsBackend.probe).toBeUndefined();
+  });
+});

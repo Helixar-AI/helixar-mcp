@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // calls guardedFetch → node:dns/promises#lookup. Every test that hits the
 // network path installs its own mockLookup.mockResolvedValueOnce(...).
 const mockLookup = vi.fn();
+// The guard sends requests with undici's fetch; route it to the global stub each test installs.
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("undici")>()),
+  fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+}));
 vi.mock("node:dns/promises", () => ({
   lookup: (...args: unknown[]) => mockLookup(...args),
 }));

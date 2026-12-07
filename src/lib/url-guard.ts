@@ -30,7 +30,7 @@
 // ./url-guard.workers.ts.
 
 import { lookup } from "node:dns/promises";
-import { Agent, type Dispatcher } from "undici";
+import { Agent, fetch as undiciFetch, type Dispatcher, type RequestInit as UndiciRequestInit } from "undici";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_TIMEOUT_MS,
@@ -108,6 +108,19 @@ async function resolveAndValidate(
   };
 }
 
+/**
+ * Resolve a hostname and return one address only when every address it
+ * resolves to is public. Used by the TLS probe, which connects to this
+ * address directly so the name cannot be re-resolved to a private one.
+ */
+export async function resolvePublicAddress(
+  hostname: string,
+  timeoutMs: number,
+): Promise<{ ok: true; address: string; family: 4 | 6 } | { ok: false; reason: string }> {
+  const resolved = await resolveAndValidate(hostname, timeoutMs);
+  return resolved.ok ? { ok: true, ...resolved.safe } : resolved;
+}
+
 function cancelBody(response: Response): void {
   try { void response.body?.cancel().catch(() => {}); } catch { /* best-effort */ }
 }
@@ -121,16 +134,28 @@ function cancelBody(response: Response): void {
  *
  * Exported for unit-testing in isolation.
  */
+/**
+ * The fetch guarded requests are sent with: undici's own, so the pinned
+ * dispatcher always comes from the same undici version. Node's built-in fetch
+ * bundles a different undici on Node 24+ and rejects this package's Agent.
+ * Exported for unit-testing.
+ */
+export const _guardFetch = (url: string, init: UndiciRequestInit & { dispatcher: Dispatcher }): Promise<Response> =>
+  undiciFetch(url, init) as unknown as Promise<Response>;
+
 export function _createPinnedDispatcher(safe: SafeAddress): Dispatcher {
   return new Agent({
     connect: {
-      lookup: (
+      // net.connect asks for every address ({ all: true }) when it selects
+      // the family itself; answer in the shape each form expects.
+      lookup: ((
         _hostname: string,
-        _options: unknown,
-        cb: (err: Error | null, address: string, family: number) => void,
+        options: { all?: boolean } | undefined,
+        cb: (err: Error | null, address: string | { address: string; family: number }[], family?: number) => void,
       ) => {
-        cb(null, safe.address, safe.family);
-      },
+        if (options?.all) cb(null, [{ address: safe.address, family: safe.family }]);
+        else cb(null, safe.address, safe.family);
+      }) as never,
     },
   });
 }
@@ -182,15 +207,13 @@ async function fetchWithGuard(
 
     let response: Response;
     try {
-      // `dispatcher` is a Node-fetch extension (from undici) not covered by the
-      // built-in lib.dom types, so we cast to add the field.
-      response = await fetch(url, {
+      response = await _guardFetch(url, {
         redirect: "manual",
         method: options.method === "OPTIONS" ? "OPTIONS" : "GET",
         headers: guardedRequestHeaders(options),
         signal: controller.signal,
         dispatcher,
-      } as RequestInit & { dispatcher: Dispatcher });
+      });
     } catch (err) {
       clearTimeout(timer);
       if (controller.signal.aborted) {

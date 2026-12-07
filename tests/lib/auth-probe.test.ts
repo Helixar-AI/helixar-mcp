@@ -15,7 +15,7 @@ function standard() {
     if (url === target && options?.method === "OPTIONS") return success(204);
     if (url === target) return success(401, "", headers);
     if (url === resource) return success(200, JSON.stringify({ resource: target, authorization_servers: [issuer, "https://third.example"] }));
-    if (url === oauth) return success(200, JSON.stringify({ issuer, authorization_endpoint: "https://third.example/authorize", token_endpoint: "https://third.example/token", code_challenge_methods_supported: ["S256"], resource_parameter_supported: true }));
+    if (url === oauth) return success(200, JSON.stringify({ issuer, authorization_endpoint: "https://third.example/authorize", token_endpoint: "https://third.example/token", code_challenge_methods_supported: ["S256"], resource_parameter_supported: true, client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true }));
     return failure;
   });
 }
@@ -25,7 +25,7 @@ describe("auth probe", () => {
   it("passes conformant metadata and uses only bounded safe requests", async () => {
     standard();
     const result = await probe(target);
-    expect(result.checks.map((c) => c.status)).toEqual(Array(8).fill("pass"));
+    expect(result.checks.map((c) => c.status)).toEqual(Array(11).fill("pass"));
     expect(result.authorization_server).toBe(issuer);
     expect(result.checks[6]?.origin_validation).toBe("inferred");
     expect(guardedFetch).toHaveBeenCalledTimes(4);
@@ -142,5 +142,33 @@ describe("auth probe", () => {
       expect(result.checks[1]?.status).toBe("not_checked");
       expect(result.checks[6]?.status).toBe("not_checked");
     } finally { vi.useRealTimers(); }
+  });
+
+  it("applies the MCP 2026-07-28 registration and issuer checks", async () => {
+    standard();
+    const original = vi.mocked(guardedFetch).getMockImplementation()!;
+    vi.mocked(guardedFetch).mockImplementation(async (url, options) => url === oauth
+      ? success(200, JSON.stringify({ issuer: "https://other.example", authorization_endpoint: "https://a.example/authorize", token_endpoint: "https://a.example/token", registration_endpoint: "https://a.example/register" }))
+      : original(url, options));
+    const byId = Object.fromEntries((await probe(target)).checks.map((c) => [c.id, c]));
+    expect(byId["A-006"]).toMatchObject({ status: "warn", evidence: expect.stringContaining("deprecated") });
+    expect(byId["A-009"]?.status).toBe("warn");
+    expect(byId["A-010"]?.status).toBe("fail");
+    expect(byId["A-011"]?.status).toBe("warn");
+  });
+
+  it("records the discovery chain and skips CORS when asked", async () => {
+    standard();
+    const result = await probe(target, { cors: false });
+    expect(result.discovery).toMatchObject({ authorization_server: issuer, authorization_server_metadata_url: oauth, authorization_server_metadata: { issuer } });
+    expect(result.discovery.stopped_at).toBeUndefined();
+    expect(vi.mocked(guardedFetch).mock.calls.some(([, options]) => options?.method === "OPTIONS")).toBe(false);
+  });
+
+  it("records where discovery stopped", async () => {
+    vi.mocked(guardedFetch).mockResolvedValue(success(200));
+    expect((await probe(target, { cors: false })).discovery).toMatchObject({ stopped_at: "initial request" });
+    vi.mocked(guardedFetch).mockImplementation(async (url) => url === target ? success(401, "", headers) : failure);
+    expect((await probe(target, { cors: false })).discovery).toMatchObject({ stopped_at: "protected resource metadata", reason: "metadata was not found" });
   });
 });

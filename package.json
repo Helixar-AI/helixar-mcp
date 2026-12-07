@@ -1,6 +1,6 @@
 {
   "name": "@helixar/mcp",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Helixar Security MCP server: scan MCP servers for security risks, validate and verify HDP delegation chains, audit releases.",
   "type": "module",
   "engines": {
@@ -14,6 +14,10 @@
     "#url-guard": {
       "workerd": "./dist/lib/url-guard.workers.js",
       "default": "./dist/lib/url-guard.js"
+    },
+    "#tls-probe": {
+      "workerd": "./dist/lib/tls-probe.workers.js",
+      "default": "./dist/lib/tls-probe.js"
     },
     "#releaseguard": {
       "workerd": "./dist/lib/releaseguard-entry.workers.js",
