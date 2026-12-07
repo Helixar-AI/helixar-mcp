@@ -91,7 +91,8 @@ async function dohLookup(
       const url = `${DOH_ENDPOINT}?name=${encodeURIComponent(host)}&type=${type}`;
       const res = await fetch(url, {
         headers: { accept: "application/dns-json" },
-        redirect: "error",
+        // workerd rejects redirect: "error"; with "manual" a 3xx answer is not ok and yields no addresses.
+        redirect: "manual",
         signal: controller.signal,
       });
       if (!res.ok) return [] as ResolvedAddress[];

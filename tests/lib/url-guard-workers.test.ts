@@ -47,7 +47,11 @@ function onFetch(handler: FetchHandler): void {
 
 beforeEach(() => {
   handlers.length = 0;
-  vi.stubGlobal("fetch", async (input: string | Request, _init?: RequestInit) => {
+  vi.stubGlobal("fetch", async (input: string | Request, init?: RequestInit) => {
+    // workerd accepts only "follow" and "manual"; mirror its rejection of anything else.
+    if (init?.redirect && init.redirect !== "follow" && init.redirect !== "manual") {
+      throw new TypeError('Invalid redirect value. Use "follow" or "manual"');
+    }
     const url = typeof input === "string" ? input : input.url;
     for (const h of handlers) {
       const out = await h(url);
@@ -125,6 +129,22 @@ describe("guardedFetch (workers) — DoH-based SSRF protection", () => {
     const r = await guardedFetch("https://attacker.example/");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe("blocked_address: private/reserved range");
+  });
+
+  it("resolves through DoH with a redirect mode the Workers runtime accepts", async () => {
+    onFetch((url) => {
+      if (url.includes("dns-query")) return url.includes("type=1") ? dohResponse(4, ["93.184.216.34"]) : dohResponse(6, []);
+      return streamResponse(200, "ok");
+    });
+    const r = await guardedFetch("https://example.com/");
+    expect(r).toMatchObject({ ok: true, text: "ok" });
+  });
+
+  it("does not follow a redirected DoH answer", async () => {
+    onFetch((url) => (url.includes("dns-query") ? new Response(null, { status: 302, headers: { location: "https://elsewhere.example/" } }) : null));
+    const r = await guardedFetch("https://example.com/");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/^dns_lookup_failed/);
   });
 
   it("returns dns_lookup_failed when DoH yields no answers", async () => {
