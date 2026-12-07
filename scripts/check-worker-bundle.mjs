@@ -36,6 +36,10 @@ try {
     if (/\b(?:node:)?child_process\b/.test(bundle.toString("utf8"))) {
       throw new Error(`Node child_process found in Worker bundle: ${entry.name}`);
     }
+    // The post-quantum TLS probe is Node-only; Workers gets the stub that reports TLS checks as not run.
+    if (/["'`]node:tls["'`]|\bsupportsHybridGroups\b/.test(bundle.toString("utf8"))) {
+      throw new Error(`Node TLS probe found in Worker bundle: ${entry.name}`);
+    }
     uploadBytes += bundle.length;
     gzipBytes += gzipSync(bundle).length;
   }

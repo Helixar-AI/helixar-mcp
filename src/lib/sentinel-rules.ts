@@ -169,7 +169,7 @@ const S_001: SentinelRule = {
   description:
     "Server exposes tools with no authentication declared. Any caller — including unrelated agents — can invoke every tool.",
   remediation:
-    "Declare an auth block (api_key, oauth2, or mtls) and refuse unauthenticated requests at the transport layer.",
+    "Declare an auth block (OAuth 2.0 per the MCP authorization spec for HTTP servers, or an API key) and refuse unauthenticated requests. mTLS can add transport identity but does not replace authorization.",
   check: (m) => {
     const triggered = !m.auth || !m.auth.type;
     return triggered ? { triggered, evidence: "manifest.auth missing or empty" } : { triggered };

@@ -75,6 +75,7 @@ try {
     helixar_hdp_validate: ["Check HDP chain", true],
     helixar_hdp_verify: ["Verify HDP token", true],
     helixar_check_auth: ["Check MCP auth setup", true],
+    helixar_pq_readiness: ["Check post-quantum readiness", true],
   };
   assert.deepEqual(tools.map(({ name }) => name).sort(), Object.keys(expected).sort());
   for (const { name, title, annotations } of tools) {
@@ -89,6 +90,12 @@ try {
   const scan = await callTool("helixar_inspect_mcp", { target, mode: "deep", api_key: "smoke" });
   assert.ok(scan.findings.some(({ rule_id }) => rule_id === "S-004"));
   assert.ok(scan.findings.every(({ refs }) => refs && Object.keys(refs).length));
+
+  // The config scan runs offline; it exercises DER parsing and WebCrypto fingerprints under workerd.
+  const certificate = await readFile(new URL("../tests/fixtures/pq/ec-p256.pem", import.meta.url), "utf8");
+  const pq = await callTool("helixar_pq_readiness", { config: JSON.stringify({ mcpServers: { a: { env: { CA: certificate } } } }) });
+  assert.deepEqual(pq.findings.map(({ rule_id, severity }) => [rule_id, severity]), [["SEN-PQ-008", "info"]]);
+  assert.match(pq.inventory.find(({ type }) => type === "certificate").fingerprint, /^sha256:[0-9a-f]{64}$/);
 
   const targets = [
     { name: "account-data", tools: [{ name: "get_customer" }] },
@@ -144,7 +151,7 @@ try {
   const auth = await callTool("helixar_check_auth", { url: authTarget });
   assert.equal(auth.target, authTarget);
   assert.deepEqual(auth.checks.map(({ id }) => id),
-    Array.from({ length: 8 }, (_, index) => `A-00${index + 1}`));
+    Array.from({ length: 11 }, (_, index) => `A-${String(index + 1).padStart(3, "0")}`));
 
   const { resources } = await client.listResources({}, options);
   assert.ok(resources.some(({ uri }) => uri === "helixar://rules"));

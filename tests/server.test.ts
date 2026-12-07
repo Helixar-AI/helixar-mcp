@@ -10,13 +10,14 @@ async function dispatchTool(name: string, args: Record<string, unknown>) {
 }
 
 describe("MCP tool registry", () => {
-  it("registers the five shippable tools", () => {
+  it("registers the six shippable tools", () => {
     const names = TOOL_DESCRIPTORS.map((t) => t.name).sort();
     expect(names).toEqual([
       "helixar_check_auth",
       "helixar_hdp_validate",
       "helixar_hdp_verify",
       "helixar_inspect_mcp",
+      "helixar_pq_readiness",
       "helixar_releaseguard",
     ]);
   });
@@ -107,7 +108,7 @@ describe("MCP Server handlers (in-process transport)", () => {
     });
   });
 
-  it("responds to tools/list with the five Helixar tool descriptors", async () => {
+  it("responds to tools/list with the six Helixar tool descriptors", async () => {
     await withConnectedClient(async (client) => {
       const res = await client.listTools();
       const names = res.tools.map((t) => t.name).sort();
@@ -116,6 +117,7 @@ describe("MCP Server handlers (in-process transport)", () => {
         "helixar_hdp_validate",
         "helixar_hdp_verify",
         "helixar_inspect_mcp",
+        "helixar_pq_readiness",
         "helixar_releaseguard",
       ]);
       // Each tool advertises a JSON-Schema input.

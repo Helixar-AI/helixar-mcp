@@ -8,6 +8,11 @@ import { Agent } from "undici";
 // The guard does `import * as dns from "node:dns/promises"` internally; we
 // mock the module so every lookup goes through `mockLookup`.
 const mockLookup = vi.fn();
+// The guard sends requests with undici's fetch; route it to the global stub each test installs.
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("undici")>()),
+  fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+}));
 vi.mock("node:dns/promises", () => ({
   lookup: (...args: unknown[]) => mockLookup(...args),
 }));

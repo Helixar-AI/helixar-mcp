@@ -11,7 +11,7 @@ describe("registry", () => {
     const expected = [
       ["Scan MCP server", true, true], ["Check HDP chain", true, true],
       ["Verify HDP token", true, true], ["Check MCP auth setup", true, true],
-      ["Audit release artifacts", false, false],
+      ["Check post-quantum readiness", true, true], ["Audit release artifacts", false, false],
     ];
     expect(TOOLS.map(t => [t.title, t.annotations.readOnlyHint, t.annotations.openWorldHint])).toEqual(expected);
     for (const t of TOOLS) expect(t.annotations).toMatchObject({ destructiveHint: false, idempotentHint: t.annotations.readOnlyHint });

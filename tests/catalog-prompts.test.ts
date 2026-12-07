@@ -6,7 +6,7 @@ import { reviewPrompt } from "../src/prompts/review.js";
 
 describe("catalog and review prompt", () => {
   it("lists the auth checks and includes their taxonomy references", () => {
-    expect(AUTH_CHECKS).toHaveLength(8);
+    expect(AUTH_CHECKS).toHaveLength(11);
     for (const { id } of AUTH_CHECKS) {
       expect(catalogList()).toContainEqual(expect.objectContaining({ id }));
       expect(Object.keys(catalogEntry(id).refs)).not.toHaveLength(0);

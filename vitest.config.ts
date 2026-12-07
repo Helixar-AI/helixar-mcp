@@ -16,6 +16,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "#url-guard": urlGuardNodeSource,
+      "#tls-probe": fileURLToPath(new URL("./src/lib/tls-probe.ts", import.meta.url)),
       "#releaseguard": fileURLToPath(new URL("./src/lib/releaseguard-entry.ts", import.meta.url)),
     },
   },

@@ -39,8 +39,13 @@ map("S-031", refs(["LLM01"], ["ASI01"], ["AML.T0110"]));
 map("S-032", refs(["LLM06"], ["ASI02", "ASI09"]));
 map("T-001 T-002", refs(["LLM02", "LLM06"], ["ASI02"], ["AML.T0086"]));
 map("T-003", refs([], ["ASI02", "ASI04"]));
-map("A-001 A-002 A-003 A-004 A-005 A-006 A-007", refs([], ["ASI03"]));
+map("A-001 A-002 A-003 A-004 A-005 A-006 A-007 A-009 A-010 A-011", refs([], ["ASI03"]));
 map("A-008", refs(["LLM02"], [], ["AML.T0055"]));
+// Post-quantum readiness (Sentinel pq module). SEN-PQ-ERR records a check that
+// could not run and carries no mapping.
+map("SEN-PQ-001 SEN-PQ-002 SEN-PQ-003 SEN-PQ-004", refs(["LLM02"]));
+map("SEN-PQ-005 SEN-PQ-006 SEN-PQ-007 SEN-PQ-009", refs([], ["ASI03"]));
+map("SEN-PQ-008 SEN-PQ-010", refs(["LLM02"], ["ASI03"], ["AML.T0055"]));
 /** Return a fresh mapping so callers cannot mutate the shared catalog. */
 export function refsFor(id: string): RuleRefs {
   const value = RULE_REFS[id];

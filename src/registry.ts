@@ -21,8 +21,9 @@ import { checkAuth, CheckAuthInputSchema } from "./tools/check-auth.js";
 import { hdpValidate, HdpValidateInputSchema } from "./tools/hdp-validate.js";
 import { hdpVerify, HdpVerifyInputSchema } from "./tools/hdp-verify.js";
 import { inspectMcp, InspectMcpInputSchema } from "./tools/inspect-mcp.js";
+import { pqReadiness, PqReadinessInputSchema } from "./tools/pq-readiness.js";
 
-export const SERVER_VERSION = "0.8.0";
+export const SERVER_VERSION = "0.9.0";
 
 type Surface = "stdio" | "worker";
 type ToolArguments = Record<string, unknown>;
@@ -87,12 +88,27 @@ export const TOOLS: ToolEntry[] = [
     name: "helixar_check_auth",
     title: "Check MCP auth setup",
     description:
-      "Check a public HTTPS MCP endpoint for OAuth metadata, PKCE, resource indicators, " +
-      "dynamic client registration, and CORS signals. Reports eight checks with evidence and references.",
+      "Check a public HTTPS MCP endpoint against MCP authorization revision 2026-07-28: OAuth metadata, PKCE, " +
+      "resource indicators, client registration (CIMD, deprecated DCR), issuer checks, and CORS signals. " +
+      "Reports eleven checks with evidence and references.",
     inputSchema: CheckAuthInputSchema,
     annotations: { ...readOnly, openWorldHint: true },
     surfaces: ["stdio", "worker"],
     handler: checkAuth,
+  },
+  {
+    name: "helixar_pq_readiness",
+    title: "Check post-quantum readiness",
+    description:
+      "Check the post-quantum readiness of an MCP deployment with the Sentinel pq rules (SEN-PQ-001 to 010). " +
+      "With url: TLS 1.3, hybrid ML-KEM key exchange, certificate chain, authorization discovery, advertised " +
+      "token algorithms and JWKS signing keys. TLS checks run on the local stdio server only. With config: " +
+      "private keys, certificates, SSH keys and tokens in a pasted agent or MCP config; values are never returned. " +
+      "Returns findings, per-rule status, a cryptographic inventory and the scan's scope.",
+    inputSchema: PqReadinessInputSchema,
+    annotations: { ...readOnly, openWorldHint: true },
+    surfaces: ["stdio", "worker"],
+    handler: pqReadiness,
   },
 ];
 
@@ -126,6 +142,9 @@ const listedTools = TOOLS.map(({ surfaces, name, title, description, inputSchema
       // The Zod refinement checks the same constraint at dispatch time.
       ...(inputSchema === InspectMcpInputSchema && {
         oneOf: [{ required: ["target"] }, { required: ["targets"] }],
+      }),
+      ...(inputSchema === PqReadinessInputSchema && {
+        oneOf: [{ required: ["url"] }, { required: ["config"] }],
       }),
     },
   },
