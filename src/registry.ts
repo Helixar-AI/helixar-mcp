@@ -23,7 +23,7 @@ import { hdpVerify, HdpVerifyInputSchema } from "./tools/hdp-verify.js";
 import { inspectMcp, InspectMcpInputSchema } from "./tools/inspect-mcp.js";
 import { pqReadiness, PqReadinessInputSchema } from "./tools/pq-readiness.js";
 
-export const SERVER_VERSION = "0.9.0";
+export const SERVER_VERSION = "0.9.1";
 
 type Surface = "stdio" | "worker";
 type ToolArguments = Record<string, unknown>;

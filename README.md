@@ -2,7 +2,7 @@
 
 Agentic-AI security tools for Claude, exposed as a remote MCP server.
 
-> **Remote endpoint:** [`https://mcp.helixar.ai/mcp`](https://mcp.helixar.ai/mcp). Version 0.9.0 provides five tools over Streamable HTTP and six over local stdio.
+> **Remote endpoint:** [`https://mcp.helixar.ai/mcp`](https://mcp.helixar.ai/mcp). Version 0.9.1 provides five tools over Streamable HTTP and six over local stdio.
 
 | Tool | What it does |
 |---|---|
@@ -212,6 +212,7 @@ Set `explain: true` on `helixar_hdp_validate` or `helixar_hdp_verify` to get a M
 - **Narration:** Anthropic SDK with deterministic fallback when no API key is configured
 - **Remote hosting:** Cloudflare Workers (`src/worker.ts`), `WebStandardStreamableHTTPServerTransport`, stateless
 - **Local hosting:** Node stdio (`src/server.ts`)
+- **Usage logging (hosted only):** one JSON line per request to Cloudflare Workers Logs: HTTP method, path, status, duration, JSON-RPC method, user agent, the client name and version from `initialize`, and for a tool call the tool name, `mode`, the names of the arguments supplied and the outcome. Argument values (URLs, manifests, configs, tokens, keys) and response contents are never logged. The local stdio server logs nothing.
 - **Auth:** v1 is open (deep mode requires an `api_key` field in the tool's input arguments). OAuth 2.0 + Dynamic Client Registration is Phase 8.
 
 ## Tool tiers
@@ -274,6 +275,7 @@ src/
 │   ├── hdp-explain.ts        # HDP delegation diagrams and explanation
 │   ├── hdp-schema.ts         # HDP chain types + 9 validation rules
 │   ├── releaseguard-runner.ts # CLI adapter for the releaseguard binary (stdio only)
+│   ├── usage-log.ts          # Hosted-server usage log line (names and outcomes, no argument values)
 │   ├── url-classify.ts       # Pure IP classification (shared by both runtimes)
 │   ├── url-guard.ts          # SSRF guard — Node (undici fetch + Agent with DNS pinning)
 │   └── url-guard.workers.ts  # SSRF guard — Workers (Cloudflare DoH + fetch)
