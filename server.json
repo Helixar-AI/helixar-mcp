@@ -8,7 +8,7 @@
     "url": "https://github.com/Helixar-AI/helixar-mcp",
     "source": "github"
   },
-  "version": "0.9.0",
+  "version": "0.9.1",
   "remotes": [
     {
       "type": "streamable-http",
@@ -18,7 +18,7 @@
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "tool": "manual",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "notes": "Workers exposes 5 of 6 tools (helixar_inspect_mcp, helixar_hdp_validate, helixar_hdp_verify, helixar_check_auth, helixar_pq_readiness). The helixar_releaseguard tool wraps a Go binary and is stdio-only. The TLS checks of helixar_pq_readiness run on stdio only."
     }
   }

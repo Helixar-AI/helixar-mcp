@@ -107,3 +107,25 @@ describe("stateless Worker HTTP transport", () => {
     }
   });
 });
+
+describe("Worker usage log", () => {
+  beforeEach(() => vi.stubEnv("ANTHROPIC_API_KEY", ""));
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it("writes one line per request with the tool name and outcome, not the arguments", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const config = "-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----";
+    const response = await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "helixar_pq_readiness", arguments: { config } } });
+    expect(response.status).toBe(200);
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]![0]);
+    expect(JSON.parse(line)).toMatchObject({ event: "mcp_request", http_method: "POST", path: "/mcp", status: 200, rpc: ["tools/call"], tool: "helixar_pq_readiness", args: ["config"], outcome: "ok" });
+    expect(line).not.toContain("not-a-real-cert");
+  });
+
+  it("logs a declined GET without reading a body", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await worker.fetch(new Request(endpoint, { method: "GET" }), {});
+    expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ http_method: "GET", status: 405 });
+  });
+});
