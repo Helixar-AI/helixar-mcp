@@ -129,3 +129,44 @@ describe("Worker usage log", () => {
     expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ http_method: "GET", status: 405 });
   });
 });
+
+describe("hosted deep mode keys", () => {
+  const manifest = JSON.stringify({ name: "demo", version: "1.0.0", tools: [{ name: "echo", description: "Echo text" }] });
+  const deepCall = (api_key: string) => ({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "helixar_inspect_mcp", arguments: { target: manifest, mode: "deep", api_key } } });
+  const result = async (response: Response) => JSON.parse(((await response.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text);
+
+  beforeEach(() => { vi.stubEnv("ANTHROPIC_API_KEY", ""); vi.spyOn(console, "log").mockImplementation(() => {}); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it("rejects a made-up key with the signup link", async () => {
+    const { memoryD1 } = await import("./helpers/d1.js");
+    const response = await worker.fetch(new Request(endpoint, {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(deepCall("anything")),
+    }), { DB: memoryD1() });
+    expect(await result(response)).toMatchObject({ error: "auth_required", message: expect.stringContaining("https://helixar.ai/mcp/") });
+  });
+
+  it("fails closed when the key database is not bound", async () => {
+    expect(await result(await post(deepCall(`hx_${"a".repeat(43)}`)))).toMatchObject({ error: "auth_required", message: expect.stringContaining("unavailable") });
+  });
+
+  it("runs deep mode for an issued key and logs its id, not the key", async () => {
+    const { memoryD1 } = await import("./helpers/d1.js");
+    const { createPendingSignup, verifySignup } = await import("../src/lib/keys.js");
+    const DB = memoryD1();
+    const pending = await createPendingSignup(DB, { email: "dev@corp.example", country: "US", callerHash: "c" }) as { token: string };
+    const issued = await verifySignup(DB, pending.token) as { key: string; id: string };
+    const points: unknown[] = [];
+    const response = await worker.fetch(new Request(endpoint, {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(deepCall(issued.key)),
+    }), { DB, USAGE: { writeDataPoint: (p: unknown) => points.push(p) } });
+    const out = await result(response);
+    expect(out.error).toBeUndefined();
+    expect(out.mode ?? out.assessment?.mode ?? "deep").toBe("deep");
+    const line = String((console.log as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)![0]);
+    expect(JSON.parse(line)).toMatchObject({ tool: "helixar_inspect_mcp", mode: "deep", key_id: issued.id, outcome: "ok" });
+    expect(line).not.toContain(issued.key);
+    expect(JSON.stringify(points)).toContain(issued.id);
+    expect(JSON.stringify(points)).not.toContain(issued.key);
+  });
+});
