@@ -10,7 +10,10 @@ import {
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { SERVER_VERSION, registerHandlers } from "./registry.js";
-import { summarize } from "./lib/usage-log.js";
+import { summarize, toDataPoint, type AnalyticsDataset } from "./lib/usage-log.js";
+import { requestContext, setKeyVerifier } from "./lib/auth-gate.js";
+import { callerHash, checkKey, dailySalt } from "./lib/keys.js";
+import { handleKeys, type KeysEnv, type WaitUntil } from "./keys-api.js";
 
 export function buildWorkerServer(): Server {
   const server = new Server(
@@ -21,8 +24,10 @@ export function buildWorkerServer(): Server {
   return server;
 }
 
-interface WorkerEnv {
+interface WorkerEnv extends KeysEnv {
   ANTHROPIC_API_KEY?: string;
+  /** Workers Analytics Engine dataset for usage metrics. */
+  USAGE?: AnalyticsDataset;
 }
 
 async function readJson(source: Request | Response): Promise<unknown> {
@@ -30,33 +35,49 @@ async function readJson(source: Request | Response): Promise<unknown> {
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx?: WaitUntil): Promise<Response> {
     const started = Date.now();
-    const requestBody = request.method === "POST" ? readJson(request) : Promise.resolve(undefined);
-    const response = await handle(request, env);
+    // Hosted deep mode needs an issued key. Without the key database it fails closed.
+    const db = env.DB;
+    setKeyVerifier(db ? (key) => checkKey(db, key) : async () => ({ ok: false, reason: "unavailable" }));
+    const requestBody = request.method === "POST" && new URL(request.url).pathname === "/mcp"
+      ? readJson(request) : Promise.resolve(undefined);
+    const store: { keyId?: string } = {};
+    const response = await requestContext.run(store, () => handle(request, env, ctx));
     // Usage logging must never change or fail the response.
-    try {
-      const body = await requestBody;
-      const isToolCall = [body].flat().some((m) => (m as { method?: unknown } | null)?.method === "tools/call");
-      const contentType = response.headers.get("content-type") ?? "";
-      const responseBody = isToolCall && contentType.includes("application/json") ? await readJson(response) : undefined;
-      console.log(JSON.stringify(summarize({
-        httpMethod: request.method,
-        pathname: new URL(request.url).pathname,
-        status: response.status,
-        durationMs: Date.now() - started,
-        userAgent: request.headers.get("user-agent"),
-        requestBody: body,
-        responseBody,
-      })));
-    } catch {
-      // Ignore: a log line is not worth a failed request.
-    }
+    const log = async () => {
+      try {
+        const body = await requestBody;
+        const isToolCall = [body].flat().some((m) => (m as { method?: unknown } | null)?.method === "tools/call");
+        const contentType = response.headers.get("content-type") ?? "";
+        const responseBody = isToolCall && contentType.includes("application/json") ? await readJson(response) : undefined;
+        const userAgent = request.headers.get("user-agent");
+        const caller = db
+          ? await callerHash(await dailySalt(db), request.headers.get("cf-connecting-ip") ?? "", userAgent ?? "").catch(() => undefined)
+          : undefined;
+        const record = summarize({
+          httpMethod: request.method,
+          pathname: new URL(request.url).pathname,
+          status: response.status,
+          durationMs: Date.now() - started,
+          userAgent,
+          requestBody: body,
+          responseBody,
+          callerHash: caller,
+          keyId: store.keyId,
+        });
+        console.log(JSON.stringify(record));
+        env.USAGE?.writeDataPoint(toDataPoint(record));
+      } catch {
+        // Ignore: a log line is not worth a failed request.
+      }
+    };
+    if (ctx) ctx.waitUntil(log()); else await log();
     return response;
   },
 };
 
-async function handle(request: Request, env: WorkerEnv): Promise<Response> {
+async function handle(request: Request, env: WorkerEnv, ctx?: WaitUntil): Promise<Response> {
   const url = new URL(request.url);
 
   // Surface ANTHROPIC_API_KEY (configured via `wrangler secret put`) to the
@@ -74,7 +95,7 @@ async function handle(request: Request, env: WorkerEnv): Promise<Response> {
   // bare domain into a browser doesn't stare at JSON. MCP clients hit /mcp
   // directly and never traverse this branch.
   if (url.pathname === "/") {
-    return Response.redirect("https://helixar.ai/connect/", 302);
+    return Response.redirect("https://helixar.ai/mcp/", 302);
   }
 
   // /health stays as a JSON probe for monitoring + smoke tests.
@@ -83,6 +104,10 @@ async function handle(request: Request, env: WorkerEnv): Promise<Response> {
       JSON.stringify({ name: "helixar-mcp", status: "ok" }),
       { status: 200, headers: { "content-type": "application/json" } },
     );
+  }
+
+  if (url.pathname.startsWith("/keys/")) {
+    return handleKeys(request, env, ctx);
   }
 
   if (url.pathname !== "/mcp") {

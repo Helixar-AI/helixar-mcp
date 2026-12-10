@@ -2,11 +2,11 @@
 
 Agentic-AI security tools for Claude, exposed as a remote MCP server.
 
-> **Remote endpoint:** [`https://mcp.helixar.ai/mcp`](https://mcp.helixar.ai/mcp). Version 0.9.1 provides five tools over Streamable HTTP and six over local stdio.
+> **Remote endpoint:** [`https://mcp.helixar.ai/mcp`](https://mcp.helixar.ai/mcp). Version 0.10.0 provides five tools over Streamable HTTP and six over local stdio.
 
 | Tool | What it does |
 |---|---|
-| **`helixar_inspect_mcp`** | Scan one or more MCP server manifests. Returns risk scores, findings, and a security brief. Quick mode runs eight rules without a key. Deep mode adds tool-poisoning and composition checks and requires an `api_key` argument. |
+| **`helixar_inspect_mcp`** | Scan one or more MCP server manifests. Returns risk scores, findings, and a security brief. Quick mode runs eight rules without a key. Deep mode adds tool-poisoning and composition checks and requires an `api_key` argument: on the hosted server, a free key from [helixar.ai/mcp](https://helixar.ai/mcp/). |
 | **`helixar_hdp_validate`** | Validate an HDP delegation chain against IETF draft `draft-helixar-hdp-agentic-delegation-00`. Surfaces scope escalations, depth violations, expired hops, missing signatures. Every output cites the IETF draft + Zenodo DOI. |
 | **`helixar_hdp_verify`** | Verify an HDP token offline with the issuer’s base64url-encoded Ed25519 public key. Accepts a token object or JSON string and reports signature and chain integrity, the failing step, and the recording period. |
 | **`helixar_check_auth`** | Check an HTTPS MCP endpoint against MCP authorization revision 2026-07-28: OAuth discovery, PKCE, resource indicators, client registration, issuer checks, CORS, and HTTPS metadata. Returns eleven checks with evidence. |
@@ -212,17 +212,18 @@ Set `explain: true` on `helixar_hdp_validate` or `helixar_hdp_verify` to get a M
 - **Narration:** Anthropic SDK with deterministic fallback when no API key is configured
 - **Remote hosting:** Cloudflare Workers (`src/worker.ts`), `WebStandardStreamableHTTPServerTransport`, stateless
 - **Local hosting:** Node stdio (`src/server.ts`)
-- **Usage logging (hosted only):** one JSON line per request to Cloudflare Workers Logs: HTTP method, path, status, duration, JSON-RPC method, user agent, the client name and version from `initialize`, and for a tool call the tool name, `mode`, the names of the arguments supplied and the outcome. Argument values (URLs, manifests, configs, tokens, keys) and response contents are never logged. The local stdio server logs nothing.
-- **Auth:** v1 is open (deep mode requires an `api_key` field in the tool's input arguments). OAuth 2.0 + Dynamic Client Registration is Phase 8.
+- **Usage logging (hosted only):** one JSON line per request to Cloudflare Workers Logs, and the same fields as a row in Workers Analytics Engine (dataset `helixar_mcp_usage`): HTTP method, path, status, duration, JSON-RPC method, user agent, the client name and version from `initialize`, a caller hash (SHA-256 of IP address and user agent with a random salt that rotates every UTC day; earlier salts are deleted), the key ID for keyed calls, and for a tool call the tool name, `mode`, the names of the arguments supplied and the outcome. Argument values (URLs, manifests, configs, tokens, keys) and response contents are never logged. `npm run usage:weekly` reports this week against last week. The local stdio server logs nothing.
+- **Free keys (hosted only):** `POST /keys/signup` (work email, country, Turnstile) emails a one-time link to `helixar.ai/mcp/key/`; `POST /keys/verify` issues the key once and forwards the email to HubSpot; `POST /keys/revoke` is admin-only. Signups with country NZ or AU, or an email domain under `.nz` or `.au`, are routed to the Essentials trial; others to the nurture track. Schema: `migrations/`.
+- **Auth:** quick mode is open. Deep mode requires an `api_key` tool argument: on the hosted server a key issued at [helixar.ai/mcp](https://helixar.ai/mcp/) (checked against D1, stored only as a SHA-256 hash); on local stdio any non-empty value. OAuth 2.0 + Dynamic Client Registration is Phase 8.
 
 ## Tool tiers
 
 | Mode | How auth is signaled | Tools / scope | Purpose |
 |---|---|---|---|
 | Quick / public | no `api_key` in tool args | `inspect_mcp` (eight rules), `check_auth`, `pq_readiness`, `hdp_validate`, `hdp_verify`, `releaseguard check` (stdio only) | Initial scan, auth, post-quantum, and HDP checks |
-| Deep | non-empty `api_key` field in tool args | `inspect_mcp` (32 Sentinel rules plus composition checks), `releaseguard fix/harden/sbom` (stdio only) | Additional Sentinel checks and ReleaseGuard actions |
+| Deep | hosted: a free key from [helixar.ai/mcp](https://helixar.ai/mcp/); stdio: any non-empty `api_key` | `inspect_mcp` (32 Sentinel rules plus composition checks), `releaseguard fix/harden/sbom` (stdio only) | Additional Sentinel checks and ReleaseGuard actions |
 
-The current deep-mode gate checks that `api_key` is non-empty. HDP verification checks record integrity independently of the recording period, and callers supply the issuer key they trust.
+On the hosted server, deep mode accepts only issued, unrevoked keys and fails closed if the key store is unavailable. The local stdio server checks only that `api_key` is non-empty: it runs on the caller's machine. HDP verification checks record integrity independently of the recording period, and callers supply the issuer key they trust.
 
 ## Resources and prompts
 
@@ -250,6 +251,7 @@ The current deep-mode gate checks that `api_key` is non-empty. HDP verification 
 src/
 ├── server.ts                 # MCP stdio entrypoint
 ├── worker.ts                 # Cloudflare Workers HTTP adapter
+├── keys-api.ts               # /keys/signup, /keys/verify, /keys/revoke (hosted only)
 ├── registry.ts               # Shared tool, resource, and prompt registrations
 ├── prompts/                  # Pre-install review prompt
 ├── lib/
@@ -275,7 +277,9 @@ src/
 │   ├── hdp-explain.ts        # HDP delegation diagrams and explanation
 │   ├── hdp-schema.ts         # HDP chain types + 9 validation rules
 │   ├── releaseguard-runner.ts # CLI adapter for the releaseguard binary (stdio only)
-│   ├── usage-log.ts          # Hosted-server usage log line (names and outcomes, no argument values)
+│   ├── usage-log.ts          # Hosted-server usage log line and Analytics Engine row (no argument values)
+│   ├── keys.ts               # Free deep-mode keys: validation, routing, D1 storage, daily caller salt
+│   ├── outbound.ts           # Turnstile, SES (SigV4) and HubSpot calls for key signup
 │   ├── url-classify.ts       # Pure IP classification (shared by both runtimes)
 │   ├── url-guard.ts          # SSRF guard — Node (undici fetch + Agent with DNS pinning)
 │   └── url-guard.workers.ts  # SSRF guard — Workers (Cloudflare DoH + fetch)

@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { singleServer, combined } from "../lib/trifecta.js";
 import { escapeEvidence } from "../lib/poisoning.js";
-import { requireDeepAuth, type Mode } from "../lib/auth-gate.js";
+import { checkDeepAuth, type Mode } from "../lib/auth-gate.js";
 import { narrate } from "../lib/narrate.js";
 import { UNTRUSTED_INSTRUCTION, untrustedBlock } from "../lib/prompt-guard.js";
 import {
@@ -231,7 +231,7 @@ export async function inspectMcp(input: InspectMcpInput): Promise<InspectMcpOutp
   }
   const { target, targets, mode, context, api_key } = parsedInput.data;
 
-  const gateError = requireDeepAuth(mode, api_key);
+  const gateError = await checkDeepAuth(mode, api_key);
   if (gateError) return gateError;
 
   if (target !== undefined) {

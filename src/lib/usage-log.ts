@@ -9,7 +9,7 @@
 export interface UsageRecord {
   event: "mcp_request";
   http_method: string;
-  path: "/" | "/health" | "/mcp" | "other";
+  path: "/" | "/health" | "/mcp" | "/keys" | "other";
   status: number;
   duration_ms: number;
   /** JSON-RPC methods in the body; more than one only for a batch. */
@@ -25,6 +25,10 @@ export interface UsageRecord {
   client_version?: string;
   protocol_version?: string;
   user_agent?: string;
+  /** One-way hash of IP and user agent with a salt that rotates daily (see lib/keys.ts). */
+  caller?: string;
+  /** Id of the issued key used for a deep-mode call; never the key. */
+  key_id?: string;
 }
 
 const ARG_NAMES = new Set([
@@ -39,6 +43,7 @@ function label(value: unknown, max = 64): string | undefined {
 }
 
 function pathOf(pathname: string): UsageRecord["path"] {
+  if (pathname.startsWith("/keys/")) return "/keys";
   return pathname === "/" || pathname === "/health" || pathname === "/mcp" ? pathname : "other";
 }
 
@@ -52,6 +57,8 @@ export function summarize(input: {
   userAgent?: string | null;
   requestBody?: unknown;
   responseBody?: unknown;
+  callerHash?: string;
+  keyId?: string;
 }): UsageRecord {
   const record: UsageRecord = {
     event: "mcp_request",
@@ -62,6 +69,8 @@ export function summarize(input: {
   };
   const ua = label(input.userAgent ?? undefined, 120);
   if (ua) record.user_agent = ua;
+  if (input.callerHash) record.caller = input.callerHash;
+  if (input.keyId) record.key_id = input.keyId;
 
   const messages = (Array.isArray(input.requestBody) ? input.requestBody : [input.requestBody])
     .filter((m): m is Message => !!m && typeof m === "object");
@@ -96,4 +105,26 @@ export function summarize(input: {
     else if (response?.result) record.outcome = response.result.isError === true ? "tool_error" : "ok";
   }
   return record;
+}
+
+export interface AnalyticsDataset {
+  writeDataPoint(point: { blobs?: string[]; doubles?: number[]; indexes?: string[] }): void;
+}
+
+/**
+ * Analytics Engine row. Column order is fixed; scripts/usage-weekly.mjs reads it.
+ * blob1 rpc method, blob2 tool, blob3 mode, blob4 outcome, blob5 client,
+ * blob6 client_version, blob7 user_agent, blob8 caller, blob9 key_id,
+ * blob10 http_method, blob11 path; double1 status, double2 duration_ms.
+ */
+export function toDataPoint(record: UsageRecord): { blobs: string[]; doubles: number[]; indexes: string[] } {
+  return {
+    blobs: [
+      record.rpc?.join(",") ?? "", record.tool ?? "", record.mode ?? "", record.outcome ?? "",
+      record.client ?? "", record.client_version ?? "", record.user_agent ?? "", record.caller ?? "",
+      record.key_id ?? "", record.http_method, record.path,
+    ],
+    doubles: [record.status, record.duration_ms],
+    indexes: [record.path],
+  };
 }

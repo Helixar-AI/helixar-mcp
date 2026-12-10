@@ -23,7 +23,7 @@ import { hdpVerify, HdpVerifyInputSchema } from "./tools/hdp-verify.js";
 import { inspectMcp, InspectMcpInputSchema } from "./tools/inspect-mcp.js";
 import { pqReadiness, PqReadinessInputSchema } from "./tools/pq-readiness.js";
 
-export const SERVER_VERSION = "0.9.1";
+export const SERVER_VERSION = "0.10.0";
 
 type Surface = "stdio" | "worker";
 type ToolArguments = Record<string, unknown>;
@@ -54,7 +54,7 @@ export const TOOLS: ToolEntry[] = [
     description:
       "Scan MCP servers (URLs or raw manifest JSON) against Helixar's Sentinel detection rules. " +
       "Returns risk scores, findings, and a security brief. Quick mode runs eight rules without " +
-      "a key. Deep mode runs all 32 Sentinel rules plus composition checks with an api_key.",
+      "a key. Deep mode runs all 32 Sentinel rules plus composition checks with an api_key (on the hosted server, a free key from https://helixar.ai/mcp/).",
     inputSchema: InspectMcpInputSchema,
     annotations: { ...readOnly, openWorldHint: true },
     surfaces: ["stdio", "worker"],
