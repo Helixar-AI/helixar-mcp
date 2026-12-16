@@ -3,7 +3,7 @@ import { probe, type AuthStatus } from "../lib/auth-probe.js";
 
 const invalidUrl = "URL must be an HTTPS URL without credentials, query, or fragment.";
 export const CheckAuthInputSchema = z.object({
-  url: z.string().url().refine((value) => {
+  url: z.string().url().describe("Public HTTPS MCP endpoint, without credentials, query or fragment").refine((value) => {
     if (!/^https:\/\//i.test(value)) return false;
     try {
       const url = new URL(value);

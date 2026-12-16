@@ -14,9 +14,12 @@ import { HDP_DOI, HDP_DRAFT_REFERENCE } from "./hdp-validate.js";
 const MAX_TOKEN_BYTES = 65_536;
 
 export const HdpVerifyInputSchema = z.object({
-  token: z.union([z.string(), z.record(z.unknown())]),
-  public_key: z.string(),
-  explain: z.boolean().optional(),
+  token: z.union([z.string(), z.record(z.unknown())])
+    .describe("The HDP token to verify, as a JSON string or object. This is the document under test, not a credential for this server."),
+  public_key: z.string()
+    .describe("The issuer's Ed25519 public key, base64url-encoded (32 bytes)."),
+  explain: z.boolean().optional()
+    .describe("When true and the token is valid, adds a Mermaid diagram and a plain-English narrative of the chain. Default false."),
 });
 export type HdpVerifyInput = z.infer<typeof HdpVerifyInputSchema>;
 

@@ -16,8 +16,31 @@ command = "npm run build"
 pattern = "mcp.helixar.ai"
 custom_domain = true
 
+# Free deep-mode API keys and the daily caller salt (schema: migrations/).
+[[d1_databases]]
+binding = "DB"
+database_name = "helixar-mcp"
+database_id = "9f9aca37-00dd-431a-bdad-2a5871220b7b"
+migrations_dir = "migrations"
+
+# Usage metrics (scripts/usage-weekly.mjs reads this dataset).
+[[analytics_engine_datasets]]
+binding = "USAGE"
+dataset = "helixar_mcp_usage"
+
+# Key verification emails (Cloudflare Email Service; helixar.ai is onboarded
+# under Email Sending). Arbitrary recipients need the Workers Paid plan.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["hello@helixar.ai"]
+
+[vars]
+EMAIL_FROM = "hello@helixar.ai"
+
 # Secrets are set via `wrangler secret put`:
 #   wrangler secret put ANTHROPIC_API_KEY
+#   wrangler secret put TURNSTILE_SECRET_KEY    (helixar.ai's Turnstile secret)
+#   wrangler secret put ADMIN_TOKEN             (for POST /keys/revoke)
 #
 # Stateless transport in v1 — every tool call is independent, so we don't need
 # Durable Objects for session affinity. If the Claude Connector path ever

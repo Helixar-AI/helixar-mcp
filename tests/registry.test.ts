@@ -16,10 +16,8 @@ describe("registry", () => {
     expect(TOOLS.map(t => [t.title, t.annotations.readOnlyHint, t.annotations.openWorldHint])).toEqual(expected);
     for (const t of TOOLS) expect(t.annotations).toMatchObject({ destructiveHint: false, idempotentHint: t.annotations.readOnlyHint });
   });
-  it("returns the established error envelope", async () => {
-    const result = await dispatch("missing", {}, "stdio");
-    expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ error: "tool_failed", message: "unknown tool: missing" });
+  it("rejects an unknown tool with a -32602 protocol error", async () => {
+    await expect(dispatch("missing", {}, "stdio")).rejects.toMatchObject({ code: -32602, message: expect.stringContaining("Unknown tool: missing") });
   });
   it("matches the package version", () => {
     expect(SERVER_VERSION).toBe(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { exportPublicKey, extendChain, generateKeyPair, issueToken } from "@helixar_ai/hdp";
@@ -11,8 +16,18 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const wrangler = fileURLToPath(new URL("./bin/wrangler.js", import.meta.resolve("wrangler/package.json")));
 const base = "http://127.0.0.1:8787";
 
+// Local D1 with the real migrations and one issued key, so deep mode is exercised through the key check.
+const persist = mkdtempSync(join(tmpdir(), "helixar-smoke-"));
+const smokeKey = `hx_${"s".repeat(43)}`;
+const smokeKeyHash = createHash("sha256").update(smokeKey).digest("hex");
+const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" };
+execFileSync(process.execPath, [wrangler, "d1", "migrations", "apply", "DB", "--local", "--persist-to", persist], { cwd: root, env: wranglerEnv, stdio: "ignore" });
+execFileSync(process.execPath, [wrangler, "d1", "execute", "DB", "--local", "--persist-to", persist, "--command",
+  `INSERT INTO api_keys (id, key_hash, email, domain, country, route, created_at) VALUES ('key_smoke', '${smokeKeyHash}', 'smoke@example.com', 'example.com', 'US', 'nurture', 0)`,
+], { cwd: root, env: wranglerEnv, stdio: "ignore" });
+
 const child = spawn(process.execPath, [
-  wrangler, "dev", "--local", "--ip", "127.0.0.1", "--port", "8787",
+  wrangler, "dev", "--local", "--ip", "127.0.0.1", "--port", "8787", "--persist-to", persist,
   "--env-file", process.platform === "win32" ? "NUL" : "/dev/null",
   "--show-interactive-dev-session=false",
 ], {
@@ -87,7 +102,9 @@ try {
   }
 
   const target = await readFile(new URL("../examples/risky-manifest.json", import.meta.url), "utf8");
-  const scan = await callTool("helixar_inspect_mcp", { target, mode: "deep", api_key: "smoke" });
+  const refused = await callTool("helixar_inspect_mcp", { target, mode: "deep", api_key: "made-up" });
+  assert.equal(refused.error, "auth_required");
+  const scan = await callTool("helixar_inspect_mcp", { target, mode: "deep", api_key: smokeKey });
   assert.ok(scan.findings.some(({ rule_id }) => rule_id === "S-004"));
   assert.ok(scan.findings.every(({ refs }) => refs && Object.keys(refs).length));
 
@@ -102,7 +119,7 @@ try {
     { name: "web-content", tools: [{ name: "read_page" }] },
     { name: "notifications", tools: [{ name: "send_notice" }] },
   ].map((manifest) => JSON.stringify(manifest));
-  const composed = await callTool("helixar_inspect_mcp", { targets, mode: "deep", api_key: "smoke" });
+  const composed = await callTool("helixar_inspect_mcp", { targets, mode: "deep", api_key: smokeKey });
   assert.equal(composed.servers.length, targets.length);
   assert.ok(composed.combined.findings.some(({ rule_id }) => rule_id === "T-002"));
 

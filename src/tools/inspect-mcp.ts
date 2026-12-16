@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { singleServer, combined } from "../lib/trifecta.js";
 import { escapeEvidence } from "../lib/poisoning.js";
-import { requireDeepAuth, type Mode } from "../lib/auth-gate.js";
+import { checkDeepAuth, type Mode } from "../lib/auth-gate.js";
 import { narrate } from "../lib/narrate.js";
 import { UNTRUSTED_INSTRUCTION, untrustedBlock } from "../lib/prompt-guard.js";
 import {
@@ -37,9 +37,12 @@ export const InspectMcpInputSchema = z.object({
   target: z.string().min(1).optional().describe("MCP server URL or raw manifest JSON string"),
   targets: z.array(z.string().min(1)).min(2).max(10).optional()
     .describe("Two to ten MCP server URLs or raw manifest JSON strings, including up to three URLs"),
-  mode: z.enum(["quick", "deep"]).default("quick"),
-  context: z.string().optional(),
-  api_key: z.string().optional(),
+  mode: z.enum(["quick", "deep"]).default("quick")
+    .describe("quick (default): the public rule set, no key needed. deep: the full rule set; needs an API key."),
+  context: z.string().optional()
+    .describe("Optional notes on what the server is for and where it runs, used in the written summary. Treated as untrusted text."),
+  api_key: z.string().optional()
+    .describe("Deep mode key. On the hosted server, prefer sending it as an Authorization: Bearer header on the connection so it stays out of the chat; this argument is for clients that cannot set headers. Get a free key at https://helixar.ai/mcp/."),
 }).superRefine((value, ctx) => {
   if ((value.target !== undefined) === (value.targets !== undefined)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: "provide exactly one of target or targets" });
@@ -231,7 +234,7 @@ export async function inspectMcp(input: InspectMcpInput): Promise<InspectMcpOutp
   }
   const { target, targets, mode, context, api_key } = parsedInput.data;
 
-  const gateError = requireDeepAuth(mode, api_key);
+  const gateError = await checkDeepAuth(mode, api_key);
   if (gateError) return gateError;
 
   if (target !== undefined) {
