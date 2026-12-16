@@ -31,10 +31,12 @@ export const HDP_DOI = "10.5281/zenodo.19332023";
 // ───────────────────────────────────────────────────────────────────────────
 
 export const HdpValidateInputSchema = z.object({
-  chain: DelegationChainSchema,
+  chain: DelegationChainSchema.describe("The delegation chain to validate: a root principal and the ordered hops from it."),
   /** Strict mode: any violation flips valid → false. Default: only HIGH/CRITICAL flip valid. */
-  strict: z.boolean().default(false),
-  explain: z.boolean().optional(),
+  strict: z.boolean().default(false)
+    .describe("When true, any violation makes the chain invalid. Default false: only high and critical violations do."),
+  explain: z.boolean().optional()
+    .describe("When true, adds a Mermaid diagram and a plain-English narrative of the delegation graph. Default false."),
 });
 
 export type HdpValidateInput = z.infer<typeof HdpValidateInputSchema>;

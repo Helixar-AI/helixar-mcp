@@ -64,8 +64,8 @@ describe("dispatchTool", () => {
     expect(out).toMatchObject({ error: "auth_required" });
   });
 
-  it("returns a structured error for an unknown tool", async () => {
-    expect(await dispatchTool("not_a_real_tool", {})).toMatchObject({ error: "tool_failed", message: expect.stringMatching(/unknown tool/i) });
+  it("rejects an unknown tool with a -32602 protocol error", async () => {
+    await expect(dispatchTool("not_a_real_tool", {})).rejects.toMatchObject({ code: -32602 });
   });
 });
 
@@ -153,16 +153,8 @@ describe("MCP Server handlers (in-process transport)", () => {
 
   it("wraps unknown-tool errors with isError: true and a tool_failed JSON body", async () => {
     await withConnectedClient(async (client) => {
-      const res = await client.callTool({
-        name: "not_a_real_tool",
-        arguments: {},
-      });
-      expect(res.isError).toBe(true);
-      const content = res.content as Array<{ type: string; text: string }>;
-      expect(content[0]?.type).toBe("text");
-      const parsed = JSON.parse(content[0]!.text) as { error: string; message: string };
-      expect(parsed.error).toBe("tool_failed");
-      expect(parsed.message).toMatch(/unknown tool/i);
+      await expect(client.callTool({ name: "not_a_real_tool", arguments: {} }))
+        .rejects.toMatchObject({ code: -32602, message: expect.stringMatching(/unknown tool/i) });
     });
   });
 });

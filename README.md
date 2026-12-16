@@ -6,7 +6,7 @@ Agentic-AI security tools for Claude, exposed as a remote MCP server.
 
 | Tool | What it does |
 |---|---|
-| **`helixar_inspect_mcp`** | Scan one or more MCP server manifests. Returns risk scores, findings, and a security brief. Quick mode runs eight rules without a key. Deep mode adds tool-poisoning and composition checks and requires an `api_key` argument: on the hosted server, a free key from [helixar.ai/mcp](https://helixar.ai/mcp/). |
+| **`helixar_inspect_mcp`** | Scan one or more MCP server manifests. Returns risk scores, findings, and a security brief. Quick mode runs eight rules without a key. Deep mode adds tool-poisoning and composition checks and requires a key: on the hosted server, a free key from [helixar.ai/mcp](https://helixar.ai/mcp/), sent as an `Authorization: Bearer` header (or the `api_key` argument). |
 | **`helixar_hdp_validate`** | Validate an HDP delegation chain against IETF draft `draft-helixar-hdp-agentic-delegation-00`. Surfaces scope escalations, depth violations, expired hops, missing signatures. Every output cites the IETF draft + Zenodo DOI. |
 | **`helixar_hdp_verify`** | Verify an HDP token offline with the issuer’s base64url-encoded Ed25519 public key. Accepts a token object or JSON string and reports signature and chain integrity, the failing step, and the recording period. |
 | **`helixar_check_auth`** | Check an HTTPS MCP endpoint against MCP authorization revision 2026-07-28: OAuth discovery, PKCE, resource indicators, client registration, issuer checks, CORS, and HTTPS metadata. Returns eleven checks with evidence. |
@@ -214,7 +214,7 @@ Set `explain: true` on `helixar_hdp_validate` or `helixar_hdp_verify` to get a M
 - **Local hosting:** Node stdio (`src/server.ts`)
 - **Usage logging (hosted only):** one JSON line per request to Cloudflare Workers Logs, and the same fields as a row in Workers Analytics Engine (dataset `helixar_mcp_usage`): HTTP method, path, status, duration, JSON-RPC method, user agent, the client name and version from `initialize`, a caller hash (SHA-256 of IP address and user agent with a random salt that rotates every UTC day; earlier salts are deleted), the key ID for keyed calls, and for a tool call the tool name, `mode`, the names of the arguments supplied and the outcome. Argument values (URLs, manifests, configs, tokens, keys) and response contents are never logged. `npm run usage:weekly` reports this week against last week. The local stdio server logs nothing.
 - **Free keys (hosted only):** `POST /keys/signup` (work email, country, Turnstile) emails a one-time link to `helixar.ai/mcp/key/`; `POST /keys/verify` issues the key once and forwards the email to HubSpot; `POST /keys/revoke` is admin-only. Signups with country NZ or AU, or an email domain under `.nz` or `.au`, are routed to the Essentials trial; others to the nurture track. Schema: `migrations/`.
-- **Auth:** quick mode is open. Deep mode requires an `api_key` tool argument: on the hosted server a key issued at [helixar.ai/mcp](https://helixar.ai/mcp/) (checked against D1, stored only as a SHA-256 hash); on local stdio any non-empty value. OAuth 2.0 + Dynamic Client Registration is Phase 8.
+- **Auth:** quick mode is open. Deep mode requires a key. On the hosted server it is a key issued at [helixar.ai/mcp](https://helixar.ai/mcp/) (checked against D1, stored only as a SHA-256 hash), sent preferably as an `Authorization: Bearer` header on the connection so it never enters the model's context; the `api_key` tool argument is accepted for clients that cannot set headers, and takes precedence when both are present. On local stdio, the `api_key` argument with any non-empty value. OAuth 2.0 + Dynamic Client Registration is Phase 8.
 
 ## Tool tiers
 
@@ -223,7 +223,23 @@ Set `explain: true` on `helixar_hdp_validate` or `helixar_hdp_verify` to get a M
 | Quick / public | no `api_key` in tool args | `inspect_mcp` (eight rules), `check_auth`, `pq_readiness`, `hdp_validate`, `hdp_verify`, `releaseguard check` (stdio only) | Initial scan, auth, post-quantum, and HDP checks |
 | Deep | hosted: a free key from [helixar.ai/mcp](https://helixar.ai/mcp/); stdio: any non-empty `api_key` | `inspect_mcp` (32 Sentinel rules plus composition checks), `releaseguard fix/harden/sbom` (stdio only) | Additional Sentinel checks and ReleaseGuard actions |
 
-On the hosted server, deep mode accepts only issued, unrevoked keys and fails closed if the key store is unavailable. The local stdio server checks only that `api_key` is non-empty: it runs on the caller's machine. HDP verification checks record integrity independently of the recording period, and callers supply the issuer key they trust.
+On the hosted server, deep mode accepts only issued, unrevoked keys and fails closed if the key store is unavailable.
+
+Example client configuration for the hosted server with a key:
+
+```json
+{
+  "mcpServers": {
+    "helixar": {
+      "type": "http",
+      "url": "https://mcp.helixar.ai/mcp",
+      "headers": { "Authorization": "Bearer hx_..." }
+    }
+  }
+}
+```
+
+The hosted endpoint also refuses requests whose `Origin` header is not helixar.ai or a local development origin (403; requests without `Origin`, as sent by server-side clients, are accepted), answers malformed JSON-RPC with the standard codes (-32700, -32600, and -32602 for an unknown tool), and sets `Strict-Transport-Security` and `X-Content-Type-Options: nosniff` on every response. The local stdio server checks only that `api_key` is non-empty: it runs on the caller's machine. HDP verification checks record integrity independently of the recording period, and callers supply the issuer key they trust.
 
 ## Resources and prompts
 

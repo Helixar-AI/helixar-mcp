@@ -52,14 +52,20 @@ export function setKeyVerifier(fn: KeyVerifier | undefined): void {
   verifier = fn;
 }
 
-/** Per-request context, so the usage log can record which key (by id) made a call. */
-export const requestContext = new AsyncLocalStorage<{ keyId?: string }>();
+/**
+ * Per-request context on the hosted server: the key sent in the connection's
+ * Authorization: Bearer header, and the id of the key that passed, for the usage log.
+ */
+export const requestContext = new AsyncLocalStorage<{ keyId?: string; bearerKey?: string }>();
 
 /**
  * requireDeepAuth, plus the hosted key check when a verifier is registered.
- * The key itself is never echoed back.
+ * On the hosted server the key may come from the Authorization header instead
+ * of the api_key argument, so it stays out of the model's context. The key
+ * itself is never echoed back.
  */
-export async function checkDeepAuth(mode: Mode, api_key: string | undefined): Promise<AuthRequiredError | null> {
+export async function checkDeepAuth(mode: Mode, argKey: string | undefined): Promise<AuthRequiredError | null> {
+  const api_key = argKey?.trim() ? argKey : requestContext.getStore()?.bearerKey;
   const basic = requireDeepAuth(mode, api_key);
   if (basic || mode !== "deep" || !verifier) {
     if (basic && verifier) return { error: "auth_required", message: `deep mode requires a free API key from ${KEY_SIGNUP_URL}; quick mode needs no key` };

@@ -32,18 +32,18 @@ import { z } from "zod";
 // ───────────────────────────────────────────────────────────────────────────
 
 export const ChainHopSchema = z.object({
-  delegator: z.string().min(1),
-  delegatee: z.string().min(1),
-  scope: z.array(z.string()).default([]),
-  expires_at: z.string().optional(),
-  signature: z.string().optional(),
-  purpose: z.string().optional(),
-});
+  delegator: z.string().min(1).describe("Identity granting authority on this hop"),
+  delegatee: z.string().min(1).describe("Identity receiving authority on this hop"),
+  scope: z.array(z.string()).default([]).describe("Permissions granted on this hop; must be a subset of the delegator's scope. Default empty."),
+  expires_at: z.string().optional().describe("ISO 8601 time after which this hop is no longer valid"),
+  signature: z.string().optional().describe("Signature over this hop by the delegator"),
+  purpose: z.string().optional().describe("Human-readable reason for the delegation, for audit and consent"),
+}).describe("One delegation step");
 
 export const DelegationChainSchema = z.object({
-  root_principal: z.string().optional(),
-  hops: z.array(ChainHopSchema).default([]),
-  max_hops: z.number().int().positive().optional(),
+  root_principal: z.string().optional().describe("The human or service the chain starts from"),
+  hops: z.array(ChainHopSchema).default([]).describe("Delegation steps, in order from the root principal"),
+  max_hops: z.number().int().positive().optional().describe("Maximum number of hops the root principal allows"),
 });
 
 export type ChainHop = z.infer<typeof ChainHopSchema>;

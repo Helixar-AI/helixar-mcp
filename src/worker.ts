@@ -9,6 +9,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
 import { SERVER_VERSION, registerHandlers } from "./registry.js";
 import { summarize, toDataPoint, type AnalyticsDataset } from "./lib/usage-log.js";
 import { requestContext, setKeyVerifier } from "./lib/auth-gate.js";
@@ -34,6 +35,40 @@ async function readJson(source: Request | Response): Promise<unknown> {
   try { return await source.clone().json(); } catch { return undefined; }
 }
 
+const SECURITY_HEADERS = {
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+};
+
+function withSecurityHeaders(response: Response): Response {
+  // Some responses (Response.redirect) have immutable headers; copy first.
+  const out = new Response(response.body, response);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) out.headers.set(name, value);
+  return out;
+}
+
+// MCP (Streamable HTTP) requires servers to validate Origin. Clients such as
+// Claude and ChatGPT connect server-side and send no Origin; browser pages are
+// limited to helixar.ai and local development tools.
+const MCP_BROWSER_ORIGINS = new Set(["https://helixar.ai", "https://www.helixar.ai"]);
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
+
+export function originAllowed(origin: string | null): boolean {
+  return origin === null || MCP_BROWSER_ORIGINS.has(origin) || LOCAL_ORIGIN.test(origin);
+}
+
+function rpcError(status: number, code: number, message: string, headers: Record<string, string> = {}): Response {
+  return new Response(
+    JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message } }),
+    { status, headers: { "content-type": "application/json", ...headers } },
+  );
+}
+
+function bearerKey(request: Request): string | undefined {
+  const match = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "");
+  return match?.[1];
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx?: WaitUntil): Promise<Response> {
     const started = Date.now();
@@ -42,8 +77,8 @@ export default {
     setKeyVerifier(db ? (key) => checkKey(db, key) : async () => ({ ok: false, reason: "unavailable" }));
     const requestBody = request.method === "POST" && new URL(request.url).pathname === "/mcp"
       ? readJson(request) : Promise.resolve(undefined);
-    const store: { keyId?: string } = {};
-    const response = await requestContext.run(store, () => handle(request, env, ctx));
+    const store: { keyId?: string; bearerKey?: string } = { bearerKey: bearerKey(request) };
+    const response = withSecurityHeaders(await requestContext.run(store, () => handle(request, env, ctx)));
     // Usage logging must never change or fail the response.
     const log = async () => {
       try {
@@ -119,14 +154,22 @@ async function handle(request: Request, env: WorkerEnv, ctx?: WaitUntil): Promis
   // idle stream and causing clients to reconnect when it is canceled.
   // MCP permits 405 when the server does not offer a GET SSE stream.
   if (request.method !== "POST") {
-    return new Response(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: -32000, message: "Method not allowed: use POST for stateless MCP requests" },
-      }),
-      { status: 405, headers: { "content-type": "application/json", allow: "POST" } },
-    );
+    return rpcError(405, -32000, "Method not allowed: use POST for stateless MCP requests", { allow: "POST" });
+  }
+
+  if (!originAllowed(request.headers.get("origin"))) {
+    return rpcError(403, -32000, "Forbidden: origin not allowed");
+  }
+
+  // The SDK answers any non-JSON-RPC body with -32700. Valid JSON that is not
+  // a JSON-RPC message is an invalid request (-32600); unparseable JSON is
+  // left to the SDK (-32700).
+  const body = await readJson(request);
+  if (body !== undefined) {
+    const messages = Array.isArray(body) ? body : [body];
+    if (messages.length === 0 || !messages.every((m) => JSONRPCMessageSchema.safeParse(m).success)) {
+      return rpcError(400, -32600, "Invalid Request: not a JSON-RPC 2.0 message");
+    }
   }
 
   // Stateless transport — each request is independent. Tool calls don't

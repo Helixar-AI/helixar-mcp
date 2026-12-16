@@ -155,9 +155,10 @@ export function toolsFor(surface: Surface): Tool[] {
 }
 
 export async function dispatch(name: string, args: ToolArguments, surface: Surface) {
+  // An unknown tool is a protocol error (MCP: -32602), not a tool result.
+  const tool = TOOLS.find((entry) => entry.name === name && entry.surfaces.includes(surface));
+  if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${name}`);
   try {
-    const tool = TOOLS.find((entry) => entry.name === name && entry.surfaces.includes(surface));
-    if (!tool) throw new Error(`unknown tool: ${name}`);
     // Each handler validates its own input and supplies its existing error format.
     const result = await tool.handler(args as never);
     return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };

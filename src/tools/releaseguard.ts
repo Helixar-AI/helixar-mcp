@@ -78,10 +78,14 @@ export const ReleaseGuardInputSchema = z.object({
     .string()
     .min(1)
     .describe("Filesystem path or git repo URL to scan"),
-  mode: z.enum(["quick", "deep"]).default("quick"),
-  command: z.enum(["check", "fix", "harden", "sbom"]).optional(),
-  format: z.enum(["executive", "technical", "brief"]).default("technical"),
-  api_key: z.string().optional(),
+  mode: z.enum(["quick", "deep"]).default("quick")
+    .describe("quick (default): runs check only, no key needed. deep: allows every command; needs an API key."),
+  command: z.enum(["check", "fix", "harden", "sbom"]).optional()
+    .describe("ReleaseGuard command in deep mode: check (default), fix, harden or sbom. Quick mode always runs check."),
+  format: z.enum(["executive", "technical", "brief"]).default("technical")
+    .describe("Audience of the written summary: technical (default), executive or brief."),
+  api_key: z.string().optional()
+    .describe("Deep mode key. Any non-empty value on the local server."),
 });
 
 export type ReleaseGuardInput = z.infer<typeof ReleaseGuardInputSchema>;
