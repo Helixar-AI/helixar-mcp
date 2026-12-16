@@ -1,78 +1,29 @@
 // Outbound calls for the free key signup: Cloudflare Turnstile verification,
-// email through Amazon SES (API v2, AWS Signature Version 4 via WebCrypto),
+// email through the Cloudflare Email Service `send_email` binding,
 // and the HubSpot form submission. Fixed hosts only; no user-supplied URLs.
 
-const enc = new TextEncoder();
-
-async function hmac(key: ArrayBuffer | Uint8Array, data: string): Promise<ArrayBuffer> {
-  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return crypto.subtle.sign("HMAC", k, enc.encode(data));
+/** The Workers `send_email` binding (Cloudflare Email Service). */
+export interface SendEmailBinding {
+  send(message: {
+    from: string | { email: string; name: string };
+    to: string;
+    subject: string;
+    text: string;
+  }): Promise<{ messageId: string }>;
 }
 
-const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const sha256 = async (data: string) => hex(await crypto.subtle.digest("SHA-256", enc.encode(data)));
-
-export interface SigV4Input {
-  method: string;
-  url: string;
-  headers: Record<string, string>;
-  body: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  region: string;
-  service: string;
-  /** e.g. 20150830T123600Z */
-  amzDate: string;
-}
-
-/** AWS Signature Version 4: returns the Authorization header value. */
-export async function sigV4Authorization(input: SigV4Input): Promise<string> {
-  const url = new URL(input.url);
-  const headers: Record<string, string> = {};
-  for (const [name, value] of Object.entries({ ...input.headers, host: url.host, "x-amz-date": input.amzDate })) {
-    headers[name.toLowerCase()] = value.trim().replace(/\s+/g, " ");
-  }
-  const names = Object.keys(headers).sort();
-  const query = [...url.searchParams.entries()]
-    .map(([k, v]) => [encodeURIComponent(k), encodeURIComponent(v)] as const)
-    .sort(([a, x], [b, y]) => (a === b ? (x < y ? -1 : 1) : a < b ? -1 : 1))
-    .map(([k, v]) => `${k}=${v}`).join("&");
-  const canonical = [
-    input.method, url.pathname || "/", query,
-    names.map((n) => `${n}:${headers[n]}\n`).join(""),
-    names.join(";"), await sha256(input.body),
-  ].join("\n");
-  const day = input.amzDate.slice(0, 8);
-  const scope = `${day}/${input.region}/${input.service}/aws4_request`;
-  const toSign = ["AWS4-HMAC-SHA256", input.amzDate, scope, await sha256(canonical)].join("\n");
-  let key = await hmac(enc.encode(`AWS4${input.secretAccessKey}`), day);
-  key = await hmac(key, input.region);
-  key = await hmac(key, input.service);
-  key = await hmac(key, "aws4_request");
-  const signature = hex(await hmac(key, toSign));
-  return `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`;
-}
-
-export interface SesConfig { accessKeyId: string; secretAccessKey: string; region: string; from: string }
-
-export async function sendEmail(config: SesConfig, message: { to: string; subject: string; text: string }, fetcher: typeof fetch = fetch): Promise<boolean> {
-  const url = `https://email.${config.region}.amazonaws.com/v2/email/outbound-emails`;
-  const body = JSON.stringify({
-    FromEmailAddress: config.from,
-    Destination: { ToAddresses: [message.to] },
-    Content: { Simple: { Subject: { Data: message.subject, Charset: "UTF-8" }, Body: { Text: { Data: message.text, Charset: "UTF-8" } } } },
-  });
-  const amzDate = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const headers = { "content-type": "application/json" };
-  const authorization = await sigV4Authorization({
-    method: "POST", url, headers, body, amzDate,
-    accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey, region: config.region, service: "ses",
-  });
+/** Sends a plain-text email; false on any Email Service error (the error code is logged). */
+export async function sendEmail(
+  binding: SendEmailBinding,
+  from: string,
+  message: { to: string; subject: string; text: string },
+): Promise<boolean> {
   try {
-    const res = await fetcher(url, { method: "POST", headers: { ...headers, "x-amz-date": amzDate, authorization }, body, redirect: "manual" });
-    if (!res.ok) console.log(JSON.stringify({ event: "ses_error", status: res.status, detail: (await res.text()).slice(0, 300) }));
-    return res.ok;
-  } catch {
+    await binding.send({ from: { email: from, name: "Helixar" }, ...message });
+    return true;
+  } catch (err) {
+    const code = (err as { code?: unknown })?.code;
+    console.log(JSON.stringify({ event: "email_error", code: typeof code === "string" ? code : "unknown" }));
     return false;
   }
 }

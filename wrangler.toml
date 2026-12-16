@@ -28,15 +28,18 @@ migrations_dir = "migrations"
 binding = "USAGE"
 dataset = "helixar_mcp_usage"
 
+# Key verification emails (Cloudflare Email Service; helixar.ai is onboarded
+# under Email Sending). Arbitrary recipients need the Workers Paid plan.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["hello@helixar.ai"]
+
 [vars]
-SES_FROM = "Helixar <hello@helixar.ai>"
-SES_REGION = "us-east-1"
+EMAIL_FROM = "hello@helixar.ai"
 
 # Secrets are set via `wrangler secret put`:
 #   wrangler secret put ANTHROPIC_API_KEY
 #   wrangler secret put TURNSTILE_SECRET_KEY    (helixar.ai's Turnstile secret)
-#   wrangler secret put AWS_ACCESS_KEY_ID       (IAM user allowed ses:SendEmail)
-#   wrangler secret put AWS_SECRET_ACCESS_KEY
 #   wrangler secret put ADMIN_TOKEN             (for POST /keys/revoke)
 #
 # Stateless transport in v1 — every tool call is independent, so we don't need

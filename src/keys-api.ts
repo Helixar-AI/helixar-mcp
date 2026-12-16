@@ -8,15 +8,15 @@ import {
   callerHash, countryError, createPendingSignup, dailySalt, emailError, normaliseEmail, revokeKey, verifySignup,
   type D1Like,
 } from "./lib/keys.js";
-import { sendEmail, submitToHubSpot, verifyTurnstile } from "./lib/outbound.js";
+import { sendEmail, submitToHubSpot, verifyTurnstile, type SendEmailBinding } from "./lib/outbound.js";
 
 export interface KeysEnv {
   DB?: D1Like;
   TURNSTILE_SECRET_KEY?: string;
-  AWS_ACCESS_KEY_ID?: string;
-  AWS_SECRET_ACCESS_KEY?: string;
-  SES_REGION?: string;
-  SES_FROM?: string;
+  /** Cloudflare Email Service binding ([[send_email]] in wrangler.toml). */
+  EMAIL?: SendEmailBinding;
+  /** Sender address on a domain onboarded to Email Sending. */
+  EMAIL_FROM?: string;
   ADMIN_TOKEN?: string;
 }
 
@@ -83,7 +83,7 @@ export async function handleKeys(request: Request, env: KeysEnv, ctx?: WaitUntil
   if (!db) return json(request, 503, { ok: false, error: "unavailable" });
 
   if (pathname === "/keys/signup") {
-    if (!env.TURNSTILE_SECRET_KEY || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY || !env.SES_FROM) {
+    if (!env.TURNSTILE_SECRET_KEY || !env.EMAIL || !env.EMAIL_FROM) {
       return json(request, 503, { ok: false, error: "unavailable" });
     }
     const data = await readBody(request);
@@ -112,11 +112,7 @@ export async function handleKeys(request: Request, env: KeysEnv, ctx?: WaitUntil
     const caller = await callerHash(await dailySalt(db), ip ?? "", request.headers.get("user-agent") ?? "");
     const pending = await createPendingSignup(db, { email, country, callerHash: caller });
     if (!pending.ok) return json(request, 429, { ok: false, error: "rate_limited" });
-    const sent = await sendEmail(
-      { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, region: env.SES_REGION ?? "us-east-1", from: env.SES_FROM },
-      { to: email, ...verificationEmail(pending.token) },
-      fetcher,
-    );
+    const sent = await sendEmail(env.EMAIL, env.EMAIL_FROM, { to: email, ...verificationEmail(pending.token) });
     if (!sent) return json(request, 502, { ok: false, error: "email-unreachable" });
     console.log(JSON.stringify({ event: "key_signup", country }));
     return json(request, 200, { ok: true });

@@ -279,7 +279,7 @@ src/
 │   ├── releaseguard-runner.ts # CLI adapter for the releaseguard binary (stdio only)
 │   ├── usage-log.ts          # Hosted-server usage log line and Analytics Engine row (no argument values)
 │   ├── keys.ts               # Free deep-mode keys: validation, routing, D1 storage, daily caller salt
-│   ├── outbound.ts           # Turnstile, SES (SigV4) and HubSpot calls for key signup
+│   ├── outbound.ts           # Turnstile, Email Service and HubSpot calls for key signup
 │   ├── url-classify.ts       # Pure IP classification (shared by both runtimes)
 │   ├── url-guard.ts          # SSRF guard — Node (undici fetch + Agent with DNS pinning)
 │   └── url-guard.workers.ts  # SSRF guard — Workers (Cloudflare DoH + fetch)

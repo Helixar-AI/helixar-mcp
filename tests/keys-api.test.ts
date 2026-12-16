@@ -3,9 +3,25 @@ import { handleKeys, type KeysEnv } from "../src/keys-api.js";
 import { _resetSaltCache } from "../src/lib/keys.js";
 import { memoryD1 } from "./helpers/d1.js";
 
-const configured = (): KeysEnv => ({
-  DB: memoryD1(), TURNSTILE_SECRET_KEY: "ts-secret", AWS_ACCESS_KEY_ID: "AKID", AWS_SECRET_ACCESS_KEY: "secret",
-  SES_REGION: "ap-southeast-2", SES_FROM: "hello@helixar.ai", ADMIN_TOKEN: "admin-token",
+type Sent = { from: unknown; to: string; subject: string; text: string };
+
+function mailer(error?: Error & { code?: string }) {
+  const mails: Sent[] = [];
+  return {
+    mails,
+    binding: {
+      send: vi.fn(async (message: Sent) => {
+        if (error) throw error;
+        mails.push(message);
+        return { messageId: "m-1" };
+      }),
+    },
+  };
+}
+
+const configured = (email = mailer()): KeysEnv & { mails: Sent[] } => ({
+  DB: memoryD1(), TURNSTILE_SECRET_KEY: "ts-secret", EMAIL: email.binding, EMAIL_FROM: "hello@helixar.ai",
+  ADMIN_TOKEN: "admin-token", mails: email.mails,
 });
 
 function call(path: string, body: unknown, headers: Record<string, string> = {}) {
@@ -38,12 +54,11 @@ describe("key signup and verification", () => {
     const res = await handleKeys(call("/keys/signup", form), env, undefined, fetcher);
     expect(res.status).toBe(200);
     expect(res.headers.get("access-control-allow-origin")).toBe("https://helixar.ai");
-    const ses = sent.find((s) => s.url === "https://email.ap-southeast-2.amazonaws.com/v2/email/outbound-emails")!;
-    expect(ses.headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 Credential=AKID\/\d{8}\/ap-southeast-2\/ses\/aws4_request/);
-    const email = JSON.parse(ses.body);
-    expect(email.FromEmailAddress).toBe("hello@helixar.ai");
-    expect(email.Destination.ToAddresses).toEqual(["dev@corp.example"]);
-    const token = /#token=([A-Za-z0-9_-]+)/.exec(email.Content.Simple.Body.Text.Data)![1]!;
+    expect(env.mails).toHaveLength(1);
+    const email = env.mails[0]!;
+    expect(email.from).toEqual({ email: "hello@helixar.ai", name: "Helixar" });
+    expect(email.to).toBe("dev@corp.example");
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(email.text)![1]!;
 
     const verified = await handleKeys(call("/keys/verify", { token }), env, undefined, fetcher);
     const body = await verified.json() as { ok: boolean; key: string; route: string };
@@ -68,6 +83,13 @@ describe("key signup and verification", () => {
     const honeypot = await handleKeys(call("/keys/signup", { ...form, company_website: "spam" }), env, undefined, trap.fetcher);
     expect(await honeypot.json()).toEqual({ ok: true });
     expect(trap.sent).toHaveLength(0);
+  });
+
+  it("reports email-unreachable when Email Service refuses the send", async () => {
+    const refused = Object.assign(new Error("not ready"), { code: "E_EMAIL_SENDING_NOT_READY" });
+    const res = await handleKeys(call("/keys/signup", form), configured(mailer(refused)), undefined, outbound().fetcher);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ ok: false, error: "email-unreachable" });
   });
 
   it("does not grant CORS to other origins and refuses signups when not configured", async () => {
